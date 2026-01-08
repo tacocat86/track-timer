@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Track Timer</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 16px; }
+    .top { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    .card { padding:14px; border:1px solid #ddd; border-radius:14px; margin:10px 0; }
+    .clock { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 40px; }
+    .laneClock { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 30px; }
+    button { padding:10px 14px; border-radius:12px; border:1px solid #bbb; background:#f7f7f7; }
+    button.primary { background:#1f6feb; border-color:#1f6feb; color:#fff; }
+    button.danger { background:#d1242f; border-color:#d1242f; color:#fff; }
+    button:disabled { opacity:0.5; }
+    input[type="text"] { padding:10px; border-radius:12px; border:1px solid #bbb; width: 220px; }
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    .splits { margin-top:10px; font-size: 14px; }
+    .splitRow { display:flex; gap:14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .muted { color:#666; }
+  </style>
+</head>
+<body>
+
+  <div class="top">
+    <div class="row">
+      <strong>Active Lanes:</strong>
+      <button id="decLane">-</button>
+      <span id="laneCount">4</span>
+      <button id="incLane">+</button>
+    </div>
+
+    <div class="row">
+      <strong>Mode:</strong>
+      <button id="modeBtn">Racers</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Race Clock</div>
+    <div class="clock" id="raceClock">00:00.00</div>
+  </div>
+
+  <div id="lanes"></div>
+
+  <div class="card">
+    <div class="row">
+      <button class="primary" id="startBtn">Start</button>
+      <button class="danger" id="stopBtn">Stop</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ------- Timing core (single clock) -------
+  let isRunning = false;
+  let startPerf = null;          // performance.now() at start
+  let accumulated = 0;           // ms elapsed while previously running
+
+  function nowElapsedMs() {
+    if (isRunning && startPerf !== null) return accumulated + (performance.now() - startPerf);
+    return accumulated;
+  }
+
+  // ------- App state -------
+  let activeLanes = 4;
+  let mode = "Racer"; // or "Team"
+  const maxLanes = 8;
+
+  const lanes = Array.from({length: maxLanes}, (_, i) => ({
+    laneNumber: i + 1,
+    label: `${mode} ${String.fromCharCode(65 + i)}`,
+    splits: [],          // {lapIndex, splitMs, lapMs}
+    lastSplitMs: 0
+  }));
+
+  // ------- UI helpers -------
+  const laneCountEl = document.getElementById("laneCount");
+  const lanesEl = document.getElementById("lanes");
+  const raceClockEl = document.getElementById("raceClock");
+
+  function fmt(ms) {
+    const hundredths = Math.round(ms / 10);       // 10ms units
+    const m = Math.floor(hundredths / 6000);
+    const s = Math.floor((hundredths % 6000) / 100);
+    const h = hundredths % 100;
+    return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}.${String(h).padStart(2,"0")}`;
+  }
+
+  function render() {
+    laneCountEl.textContent = String(activeLanes);
+
+    lanesEl.innerHTML = "";
+    for (let i = 0; i < activeLanes; i++) {
+      const lane = lanes[i];
+
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const header = document.createElement("div");
+      header.className = "row";
+      header.innerHTML = `<strong>Lane ${lane.laneNumber}</strong>`;
+
+      const name = document.createElement("input");
+      name.type = "text";
+      name.value = lane.label;
+      name.addEventListener("input", (e) => lane.label = e.target.value);
+      header.appendChild(name);
+
+      const timeRow = document.createElement("div");
+      timeRow.className = "row";
+      const laneClock = document.createElement("div");
+      laneClock.className = "laneClock";
+      laneClock.textContent = fmt(nowElapsedMs());
+      laneClock.dataset.laneClock = String(i);
+
+      const splitBtn = document.createElement("button");
+      splitBtn.textContent = "Split";
+      splitBtn.className = "primary";
+      splitBtn.disabled = !isRunning;
+      splitBtn.addEventListener("click", () => {
+        const splitMs = nowElapsedMs();
+        const lapMs = splitMs - lane.lastSplitMs;
+        lane.splits.push({ lapIndex: lane.splits.length + 1, splitMs, lapMs });
+        lane.lastSplitMs = splitMs;
+        render(); // refresh splits list
+      });
+
+      timeRow.appendChild(laneClock);
+      timeRow.appendChild(splitBtn);
+
+      const splits = document.createElement("div");
+      splits.className = "splits";
+      if (lane.splits.length === 0) {
+        splits.innerHTML = `<span class="muted">No splits yet.</span>`;
+      } else {
+        const show = lane.splits.slice(-8);
+        splits.innerHTML = show.map(s =>
+          `<div class="splitRow">
+             <div style="width:70px">Lap ${s.lapIndex}</div>
+             <div style="width:160px">Split ${fmt(s.splitMs)}</div>
+             <div style="width:140px">Lap ${fmt(s.lapMs)}</div>
+           </div>`
+        ).join("") + (lane.splits.length > 8 ? `<div class="muted">…and ${lane.splits.length - 8} more</div>` : "");
+      }
+
+      card.appendChild(header);
+      card.appendChild(timeRow);
+      card.appendChild(splits);
+      lanesEl.appendChild(card);
+    }
+
+    // Buttons
+    document.getElementById("startBtn").disabled = isRunning;
+    document.getElementById("stopBtn").disabled = (!isRunning && accumulated === 0);
+  }
+
+  // ------- Ticker -------
+  let raf = null;
+  function tick() {
+    raceClockEl.textContent = fmt(nowElapsedMs());
+
+    // update lane clocks without full re-render
+    document.querySelectorAll("[data-lane-clock]").forEach(el => {
+      el.textContent = fmt(nowElapsedMs());
+    });
+
+    raf = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (isRunning) return;
+    isRunning = true;
+    startPerf = performance.now();
+    if (!raf) raf = requestAnimationFrame(tick);
+    render();
+  }
+
+  function stop() {
+    if (!isRunning) return;
+    accumulated = nowElapsedMs();
+    isRunning = false;
+    startPerf = null;
+    render();
+  }
+
+  function reset() {
+    isRunning = false;
+    startPerf = null;
+    accumulated = 0;
+    lanes.forEach((l, i) => {
+      l.splits = [];
+      l.lastSplitMs = 0;
+      // keep name unless blank
+      if (!l.label || l.label.trim() === "") l.label = `${mode} ${String.fromCharCode(65 + i)}`;
+    });
+    raceClockEl.textContent = "00:00.00";
+    render();
+  }
+
+  // ------- Controls -------
+  document.getElementById("incLane").addEventListener("click", () => {
+    activeLanes = Math.min(8, activeLanes + 1);
+    render();
+  });
+  document.getElementById("decLane").addEventListener("click", () => {
+    activeLanes = Math.max(1, activeLanes - 1);
+    render();
+  });
+  document.getElementById("modeBtn").addEventListener("click", (e) => {
+    mode = (mode === "Racer") ? "Team" : "Racer";
+    e.target.textContent = (mode === "Racer") ? "Racers" : "Teams";
+    lanes.forEach((l, i) => {
+      // only overwrite if it still looks like the default label
+      const a = String.fromCharCode(65 + i);
+      const racerDefault = `Racer ${a}`;
+      const teamDefault  = `Team ${a}`;
+      if (l.label === racerDefault || l.label === teamDefault) l.label = `${mode} ${a}`;
+    });
+    render();
+  });
+
+  document.getElementById("startBtn").addEventListener("click", start);
+  document.getElementById("stopBtn").addEventListener("click", stop);
+  document.getElementById("resetBtn").addEventListener("click", reset);
+
+  // Initial render + start ticker loop (updates only clocks)
+  render();
+  raf = requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
+
