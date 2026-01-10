@@ -16,7 +16,7 @@
     button:disabled { opacity:0.5; }
     input[type="text"] { padding:10px; border-radius:12px; border:1px solid #bbb; width: 220px; }
     .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-    .splits { margin-top:10px; font-size: 14px; }
+    .splits { margin-top:10px; font-size: 14px; max-height: 200px; overflow-y: auto; }
     .splitRow { display:flex; gap:14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .muted { color:#666; }
   </style>
@@ -101,7 +101,7 @@
 
       const header = document.createElement("div");
       header.className = "row";
-      header.innerHTML = `<strong>Lane ${lane.laneNumber}</strong>`;
+      header.innerHTML = `<strong>${mode} ${lane.laneNumber}</strong>`;
 
       const name = document.createElement("input");
       name.type = "text";
@@ -136,14 +136,14 @@
       if (lane.splits.length === 0) {
         splits.innerHTML = `<span class="muted">No splits yet.</span>`;
       } else {
-        const show = lane.splits.slice(-8);
-        splits.innerHTML = show.map(s =>
+        const reversedSplits = [...lane.splits].reverse();
+        splits.innerHTML = reversedSplits.map(s =>
           `<div class="splitRow">
              <div style="width:70px">Lap ${s.lapIndex}</div>
              <div style="width:160px">Split ${fmt(s.splitMs)}</div>
              <div style="width:140px">Lap ${fmt(s.lapMs)}</div>
            </div>`
-        ).join("") + (lane.splits.length > 8 ? `<div class="muted">…and ${lane.splits.length - 8} more</div>` : "");
+        ).join("");
       }
 
       card.appendChild(header);
@@ -233,4 +233,3 @@
 </script>
 </body>
 </html>
-
